@@ -5,39 +5,47 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define STR_SIZE (1 << 12)   // 4096
+#define COUNT_MAX (1 << 19)  // 524288
+#define SPACES "        "    // 8 spaces
+
 #define GET_BIT(x, n) ((x >> n) & 1)
 #define cmp(a, op, b) (strcmp(a, b) op 0)
 #define ncmp(a, op, b) (strncmp(a, b, strlen(b)) op 0)
-#define error(...) fprintf(stderr, "[ERROR] " __VA_ARGS__)
-#define STR_SIZE (1 << 12)
-#define COUNT_MAX (1 << 20)
+#define error_exit(...)                      \
+  do {                                       \
+    fprintf(stderr, "[ERROR] " __VA_ARGS__); \
+    exit(-1);                                \
+  } while (0);
+
 typedef char string[STR_SIZE];
 
 FILE* in;
-int cur;
 int total, totalLN, n_intv;
-int head, tail, type;
-bool afterHitObjects;
-bool selected[COUNT_MAX];
+bool afterHitObjects, selected[COUNT_MAX];
 string str;
-
-int min(int a, int b) { return a < b ? a : b; }
-int max(int a, int b) { return a > b ? a : b; }
 
 struct object {
   int head, tail;
 } obj[COUNT_MAX];
 
 struct segment {
-  int head, tail;
-  int count, countLN;
+  int head, tail, count, countLN;
 } merged[COUNT_MAX];
 
 struct interval {
-  int order;
-  int total_before, totalLN_before;
-  int length;
+  int order, length, total_before, totalLN_before;
 } intv[COUNT_MAX];
+
+char* padDigit(int num) {
+  int digit = 0;
+  for (; num; num /= 10) digit++;
+  if (digit > 8) return NULL;
+  return SPACES + 8 - digit;
+}
+
+int min(int a, int b) { return a < b ? a : b; }
+int max(int a, int b) { return a > b ? a : b; }
 
 int cmp_object_by_head_and_tail_min(const void* aa, const void* bb) {
   struct object *a = (struct object*)aa, *b = (struct object*)bb;
@@ -62,19 +70,31 @@ int cmp_interval_by_length_max(const void* aa, const void* bb) {
   return 0;
 }
 
+void get_selected(char* str, bool* selected) {
+  int n = 0;
+  for (size_t i = 0; str[i]; i++) {
+    if (isdigit(str[i])) {
+      n = n * 10 + str[i] - '0';
+    } else {
+      selected[n] = 1;
+      n = 0;
+    }
+  }
+  selected[n] = 1;
+}
+
 void findInterval(struct object* obj, int n_obj, struct interval* intv,
                   int* n_intv) {
   if (n_obj < 1) return;
   qsort(obj, n_obj, sizeof(struct object), cmp_object_by_head_and_tail_min);
 
   memset(merged, 0, sizeof(merged));
-  int n_merged = 1;
-
   merged[0].head = obj[0].head;
   merged[0].tail = obj[0].tail;
   merged[0].count = 1;
   merged[0].countLN = (obj[0].head != obj[0].tail);
 
+  int n_merged = 1;
   for (int i = 1; i < n_obj; i++) {
     if (merged[n_merged - 1].tail >= obj[i].head) {
       merged[n_merged - 1].tail = max(merged[n_merged - 1].tail, obj[i].tail);
@@ -102,40 +122,20 @@ void findInterval(struct object* obj, int n_obj, struct interval* intv,
   }
 }
 
-char* createSpace(int num) {
-  int digit = 0;
-  while (num) {
-    digit++;
-    num /= 10;
-  }
-  static string space;
-  memset(space, 0, sizeof(space));
-  while (digit--) {
-    strcat(space, " ");
-  }
-  return space;
-}
-
 int main(int argc, char** argv) {
-  if (argc < 2) return 0;
+  if (argc == 1) return 0;
   argc--, argv++;
 
   in = fopen(argv[0], "r");
-  if (in == NULL) {
-    error("File not found: %s\n", argv[0]);
-    return 0;
-  }
+  if (in == NULL) error_exit("File not found: %s\n", argv[0]);
 
-  cur = 0;
   total = totalLN = n_intv = 0;
-  head = type = tail = 0;
   afterHitObjects = 0;
-  memset(selected, 0, sizeof(selected));
   memset(str, 0, sizeof(str));
   memset(obj, 0, sizeof(obj));
   memset(intv, 0, sizeof(intv));
 
-  while (fgets(str, STR_SIZE, in) != NULL) {
+  for (int cur = 0; fgets(str, STR_SIZE, in) != NULL;) {
     if (cmp(str, ==, "\n")) continue;  // 空字符串
     if (cmp(str, ==, "[HitObjects]\n")) {
       afterHitObjects = 1;
@@ -143,6 +143,7 @@ int main(int argc, char** argv) {
     }
     if (afterHitObjects) {
       total++;
+      int head = 0, tail = 0, type = 0;
       sscanf(str, "%*d,%*d,%d,%d,%*d,%d", &head, &type, &tail);
       if (GET_BIT(type, 7) == 1) {
         totalLN++;
@@ -154,24 +155,22 @@ int main(int argc, char** argv) {
       cur++;
     }
   }
-
   fclose(in);
-
   findInterval(obj, total, intv, &n_intv);
 
   if (argc == 1) {
     printf("Total: %d (LN %d)\n", total, totalLN);
     printf("Interval: %d\n\n", n_intv);
-    printf("%d  : %s", intv[0].total_before, createSpace(intv[0].order));
+    printf("%d  : %s", intv[0].total_before, padDigit(intv[0].order));
     for (int i = 1; i < n_intv; i++) {
       printf("%d  : %s", intv[i].total_before - intv[i - 1].total_before,
-             createSpace(intv[i].order));
+             padDigit(intv[i].order));
     }
     printf("%d\n", total - intv[n_intv - 1].total_before);
-    printf("%s <%d> ", createSpace(intv[0].total_before), intv[0].order);
+    printf("%s <%d> ", padDigit(intv[0].total_before), intv[0].order);
     for (int i = 1; i < n_intv; i++) {
       printf("%s <%d> ",
-             createSpace(intv[i].total_before - intv[i - 1].total_before),
+             padDigit(intv[i].total_before - intv[i - 1].total_before),
              intv[i].order);
     }
     printf("\n\n");
@@ -181,112 +180,46 @@ int main(int argc, char** argv) {
     }
   }
 
-  else if (argc == 2) {
-    // example: -1,3,4
-    if (argv[1][0] == '-' && isdigit(argv[1][1])) {
-      int n = 0;
-      for (size_t i = 1; i < strlen(argv[1]); i++) {
-        if (isdigit(argv[1][i])) {
-          n = n * 10 + argv[1][i] - '0';
-        } else {
-          selected[n] = 1;
-          n = 0;
-        }
+  else {  // example: N -ln / -1,2,3 -ln
+    int N = 0;
+    bool isSelected = 0, isLN = 0;
+    for (int i = 1; i < argc; i++) {
+      if (isdigit(argv[i][0])) {
+        N = min(atoi(argv[i]) - 1, n_intv);
+      } else if (argv[i][0] == '-' && isdigit(argv[i][1])) {
+        isSelected = 1;
+        memset(selected, 0, sizeof(selected));
+        get_selected(argv[i] + 1, selected);
+      } else if (argv[i][0] == '-' && argv[i][1] == 'l' && argv[i][2] == 'n') {
+        isLN = 1;
+      } else {
+        error_exit("Invalid arguments\n");
       }
-      selected[n] = 1;
-      qsort(intv, n_intv, sizeof(struct interval), cmp_interval_by_order_min);
-      int last_total_before = 0;
-      for (int i = 0; i < n_intv; i++) {
-        if (selected[intv[i].order] == 1) {
-          printf("%d\n", intv[i].total_before - last_total_before);
-          last_total_before = intv[i].total_before;
-        }
-      }
-      printf("%d\n", total - last_total_before);
     }
 
-    // example: 4
-    else if (isdigit(argv[1][0])) {
-      int n = 0;
-      sscanf(argv[1], "%d", &n);
-      n = min(n - 1, n_intv);
+    if (N > 0 && isSelected)
+      error_exit("Invalid arguments\n");  // 不能同时出现 N 和 -1,2,3
+
+    if (N > 0) {
+      memset(selected, 0, sizeof(selected));
       qsort(intv, n_intv, sizeof(struct interval), cmp_interval_by_length_max);
-      for (int i = 0; i < n; i++) {
-        selected[intv[i].order] = 1;
-      }
-      qsort(intv, n_intv, sizeof(struct interval), cmp_interval_by_order_min);
-      int last_total_before = 0;
-      for (int i = 0; i < n_intv; i++) {
-        if (selected[intv[i].order] == 1) {
-          printf("%d\n", intv[i].total_before - last_total_before);
-          last_total_before = intv[i].total_before;
-        }
-      }
-      printf("%d\n", total - last_total_before);
+      for (int i = 0; i < N; i++) selected[intv[i].order] = 1;
     }
 
-    else {
-      error("Invalid arguments\n");
-    }
-  }
-
-  else if (argc == 3) {
-    // example: -1,3,4 -ln
-    if (argv[1][0] == '-' && isdigit(argv[1][1]) && cmp(argv[2], ==, "-ln")) {
-      int n = 0;
-      for (size_t i = 1; i < strlen(argv[1]); i++) {
-        if (isdigit(argv[1][i])) {
-          n = n * 10 + argv[1][i] - '0';
-        } else {
-          selected[n] = 1;
-          n = 0;
-        }
+    qsort(intv, n_intv, sizeof(struct interval), cmp_interval_by_order_min);
+    int last_total_before = 0, last_totalLN_before = 0;
+    for (int i = 0; i < n_intv; i++) {
+      if (selected[intv[i].order] == 1) {
+        printf("%d", intv[i].total_before - last_total_before);
+        if (isLN) printf("  %d", intv[i].totalLN_before - last_totalLN_before);
+        printf("\n");
+        last_total_before = intv[i].total_before;
+        last_totalLN_before = intv[i].totalLN_before;
       }
-      selected[n] = 1;
-      qsort(intv, n_intv, sizeof(struct interval), cmp_interval_by_order_min);
-      int last_total_before = 0, last_totalLN_before = 0;
-      for (int i = 0; i < n_intv; i++) {
-        if (selected[intv[i].order] == 1) {
-          printf("%d %d\n", intv[i].total_before - last_total_before,
-                 intv[i].totalLN_before - last_totalLN_before);
-          last_total_before = intv[i].total_before;
-          last_totalLN_before = intv[i].totalLN_before;
-        }
-      }
-      printf("%d %d\n", total - last_total_before,
-             totalLN - last_totalLN_before);
     }
-
-    // example: 4 -ln
-    else if (isdigit(argv[1][0]) && cmp(argv[2], ==, "-ln")) {
-      int n = 0;
-      sscanf(argv[1], "%d", &n);
-      n = min(n - 1, n_intv);
-      qsort(intv, n_intv, sizeof(struct interval), cmp_interval_by_length_max);
-      for (int i = 0; i < n; i++) {
-        selected[intv[i].order] = 1;
-      }
-      qsort(intv, n_intv, sizeof(struct interval), cmp_interval_by_order_min);
-      int last_total_before = 0, last_totalLN_before = 0;
-      for (int i = 0; i < n_intv; i++) {
-        if (selected[intv[i].order] == 1) {
-          printf("%d %d\n", intv[i].total_before - last_total_before,
-                 intv[i].totalLN_before - last_totalLN_before);
-          last_total_before = intv[i].total_before;
-          last_totalLN_before = intv[i].totalLN_before;
-        }
-      }
-      printf("%d %d\n", total - last_total_before,
-             totalLN - last_totalLN_before);
-    }
-
-    else {
-      error("Invalid arguments\n");
-    }
-  }
-
-  else {
-    error("Invalid arguments\n");
+    printf("%d", total - last_total_before);
+    if (isLN) printf("  %d", totalLN - last_totalLN_before);
+    printf("\n");
   }
 
   return 0;
