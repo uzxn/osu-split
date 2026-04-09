@@ -5,13 +5,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define VERSION "v0.2.0"
+
 #define STR_SIZE (1 << 12)   // 4096
 #define COUNT_MAX (1 << 19)  // 524288
 #define SPACES "        "    // 8 spaces
 
 #define GET_BIT(x, n) ((x >> n) & 1)
-#define cmp(a, op, b) (strcmp(a, b) op 0)
-#define ncmp(a, op, b) (strncmp(a, b, strlen(b)) op 0)
+#define str_equal(s1, s2) (strcmp(s1, s2) == 0)
+#define str_equal_n(s1, s2) (strncmp(s1, s2, strlen(s2)) == 0)
 #define error_exit(...)                      \
   do {                                       \
     fprintf(stderr, "[ERROR] " __VA_ARGS__); \
@@ -34,7 +36,7 @@ struct segment {
 } merged[COUNT_MAX];
 
 struct interval {
-  int order, length, total_before, totalLN_before;
+  int order, head, length, total_before, totalLN_before;
 } intv[COUNT_MAX];
 
 char* padDigit(int num) {
@@ -117,17 +119,21 @@ void findInterval(struct object* obj, int n_obj, struct interval* intv,
     intv[*n_intv].order = *n_intv + 1;
     intv[*n_intv].total_before = t;
     intv[*n_intv].totalLN_before = tLN;
+    intv[*n_intv].head = merged[i - 1].tail;
     intv[*n_intv].length = merged[i].head - merged[i - 1].tail;
     (*n_intv)++;
   }
 }
 
 int main(int argc, char** argv) {
-  if (argc == 1) return 0;
-  argc--, argv++;
+  if (argc == 1) {
+    printf("osu-split %s - osu!mania Beatmap Break Analyzer\n", VERSION);
+    printf("Usage: %s <beatmap.osu> [N/-x,y,z,...] [-ln]\n", argv[0]);
+    return 0;
+  }
 
-  in = fopen(argv[0], "r");
-  if (in == NULL) error_exit("File not found: %s\n", argv[0]);
+  in = fopen(argv[1], "r");
+  if (in == NULL) error_exit("File not found: %s\n", argv[1]);
 
   total = totalLN = n_intv = 0;
   afterHitObjects = 0;
@@ -136,8 +142,8 @@ int main(int argc, char** argv) {
   memset(intv, 0, sizeof(intv));
 
   for (int cur = 0; fgets(str, STR_SIZE, in) != NULL;) {
-    if (cmp(str, ==, "\n")) continue;  // 空字符串
-    if (cmp(str, ==, "[HitObjects]\n")) {
+    if (str_equal(str, "\n")) continue;  // 空字符串
+    if (str_equal(str, "[HitObjects]\n")) {
       afterHitObjects = 1;
       continue;
     }
@@ -158,32 +164,37 @@ int main(int argc, char** argv) {
   fclose(in);
   findInterval(obj, total, intv, &n_intv);
 
-  if (argc == 1) {
+  if (argc == 2) {
     printf("Total: %d (LN %d)\n", total, totalLN);
     printf("Interval: %d\n\n", n_intv);
-    printf("%d  : %s", intv[0].total_before, padDigit(intv[0].order));
+    printf("%d :%s", intv[0].total_before, padDigit(intv[0].order));
     for (int i = 1; i < n_intv; i++) {
-      printf("%d  : %s", intv[i].total_before - intv[i - 1].total_before,
+      printf("%d :%s", intv[i].total_before - intv[i - 1].total_before,
              padDigit(intv[i].order));
     }
     printf("%d\n", total - intv[n_intv - 1].total_before);
-    printf("%s <%d> ", padDigit(intv[0].total_before), intv[0].order);
+    printf("%s<%d>", padDigit(intv[0].total_before), intv[0].order);
     for (int i = 1; i < n_intv; i++) {
-      printf("%s <%d> ",
+      printf("%s<%d>",
              padDigit(intv[i].total_before - intv[i - 1].total_before),
              intv[i].order);
     }
     printf("\n\n");
     qsort(intv, n_intv, sizeof(struct interval), cmp_interval_by_length_max);
     for (int i = 0; i < n_intv; i++) {
-      printf("<%d> %dms\n", intv[i].order, intv[i].length);
+      printf("<%d> %dms [%02d:%02d:%03d, %02d:%02d:%03d]\n", intv[i].order,
+             intv[i].length, intv[i].head / 60000,
+             (intv[i].head % 60000) / 1000, intv[i].head % 1000,
+             (intv[i].head + intv[i].length) / 60000,
+             ((intv[i].head + intv[i].length) % 60000) / 1000,
+             (intv[i].head + intv[i].length) % 1000);
     }
   }
 
   else {  // example: N -ln / -1,2,3 -ln
     int N = 0;
     bool isSelected = 0, isLN = 0;
-    for (int i = 1; i < argc; i++) {
+    for (int i = 2; i < argc; i++) {
       if (isdigit(argv[i][0])) {
         N = min(atoi(argv[i]) - 1, n_intv);
       } else if (argv[i][0] == '-' && isdigit(argv[i][1])) {
@@ -211,14 +222,14 @@ int main(int argc, char** argv) {
     for (int i = 0; i < n_intv; i++) {
       if (selected[intv[i].order] == 1) {
         printf("%d", intv[i].total_before - last_total_before);
-        if (isLN) printf("  %d", intv[i].totalLN_before - last_totalLN_before);
+        if (isLN) printf(" %d", intv[i].totalLN_before - last_totalLN_before);
         printf("\n");
         last_total_before = intv[i].total_before;
         last_totalLN_before = intv[i].totalLN_before;
       }
     }
     printf("%d", total - last_total_before);
-    if (isLN) printf("  %d", totalLN - last_totalLN_before);
+    if (isLN) printf(" %d", totalLN - last_totalLN_before);
     printf("\n");
   }
 
