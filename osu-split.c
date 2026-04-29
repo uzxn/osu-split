@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION "v0.2.0"
+#define VERSION "v0.2.1"
 
 #define STR_SIZE (1 << 12)   // 4096
 #define COUNT_MAX (1 << 19)  // 524288
@@ -165,8 +165,9 @@ int main(int argc, char** argv) {
   findInterval(obj, total, intv, &n_intv);
 
   if (argc == 2) {
-    printf("Total: %d (LN %d)\n", total, totalLN);
-    printf("Interval: %d\n\n", n_intv);
+    printf("Total: %d\n", total);
+    printf("LongN: %d\n", totalLN);
+    printf("Break: %d\n\n", n_intv);
     printf("%d :%s", intv[0].total_before, padDigit(intv[0].order));
     for (int i = 1; i < n_intv; i++) {
       printf("%d :%s", intv[i].total_before - intv[i - 1].total_before,
@@ -218,19 +219,28 @@ int main(int argc, char** argv) {
     }
 
     qsort(intv, n_intv, sizeof(struct interval), cmp_interval_by_order_min);
-    int last_total_before = 0, last_totalLN_before = 0;
+
+    int last_total_before = 0;
+    printf("Total: ");
     for (int i = 0; i < n_intv; i++) {
       if (selected[intv[i].order] == 1) {
-        printf("%d", intv[i].total_before - last_total_before);
-        if (isLN) printf(" %d", intv[i].totalLN_before - last_totalLN_before);
-        printf("\n");
+        printf("%d, ", intv[i].total_before - last_total_before);
         last_total_before = intv[i].total_before;
-        last_totalLN_before = intv[i].totalLN_before;
       }
     }
-    printf("%d", total - last_total_before);
-    if (isLN) printf(" %d", totalLN - last_totalLN_before);
-    printf("\n");
+    printf("%d\n", total - last_total_before);
+
+    if (isLN) {
+      int last_totalLN_before = 0;
+      printf("LongN: ");
+      for (int i = 0; i < n_intv; i++) {
+        if (selected[intv[i].order] == 1) {
+          printf("%d, ", intv[i].totalLN_before - last_totalLN_before);
+          last_totalLN_before = intv[i].totalLN_before;
+        }
+      }
+      printf("%d\n", totalLN - last_totalLN_before);
+    }
   }
 
   return 0;
